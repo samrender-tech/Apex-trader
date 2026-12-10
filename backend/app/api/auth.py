@@ -79,6 +79,29 @@ async def register(body: RegisterIn, request: Request):
             "message": "registered; use /auth/login to obtain a token"}
 
 
+def client_ip(request: Request) -> str | None:
+    """
+    The caller's IP as a string PostgreSQL's inet type accepts, or None.
+
+    Behind a proxy or on a serverless host (Vercel) the socket address may be
+    missing or not an IP at all, while the real address is in a forwarding
+    header. Anything that does not parse as an IP is dropped rather than
+    sent to the database, where the ::inet cast would fail the whole login.
+    """
+    import ipaddress
+
+    candidates = [request.headers.get("x-real-ip"),
+                  (request.headers.get("x-forwarded-for") or "").split(",")[0],
+                  request.client.host if request.client else None]
+    for c in candidates:
+        c = (c or "").strip()
+        try:
+            return str(ipaddress.ip_address(c))
+        except ValueError:
+            continue
+    return None
+
+
 @router.post("/login", response_model=TokenOut)
 async def login(body: LoginIn, request: Request):
     """
@@ -88,7 +111,7 @@ async def login(body: LoginIn, request: Request):
     all happen inside identity.authenticate() in a single transaction, so
     there is no code path through this API that can skip the lockout.
     """
-    ip = request.client.host if request.client else None
+    ip = client_ip(request)
     async with db.acquire_admin() as conn:
         try:
             rec = await conn.fetchrow(
