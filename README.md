@@ -7,7 +7,7 @@ lives in the database and orders are crossed there, in PL/pgSQL, under price-tim
 priority, settling into a double-entry ledger that cannot be made to disagree with
 itself.
 
-**Author:** Samrender Singh Saini (24BCE2865)  
+**Authors:** Samrender Singh Saini (24BCE2865) and Vartika Chaudhary  
 **Course:** BCSE302P – Database Systems Lab, Vellore Institute of Technology, Vellore  
 **Faculty:** Prof. Nithya N S
 
@@ -351,8 +351,13 @@ The original deck listed five limitations. All five are addressed:
 
 ---
 
-## Author
+## Authors
 
-**Samrender Singh Saini**  
-Registration number 24BCE2865  
+Apex Trader was built as a two-person project with an even split of the work.
+
+| Author | GitHub | Owned |
+|---|---|---|
+| **Samrender Singh Saini** (24BCE2865) | [@samrender-tech](https://github.com/samrender-tech) | The database — all 28 migrations (schemas, matching engine, ledger, risk, surveillance, currency, security), the SQL test suite and concurrency harness, demo and benchmark scripts, ER model and design documentation |
+| **Vartika Chaudhary** | [@VeeeTech](https://github.com/VeeeTech) | The application — FastAPI backend (API, auth, WebSocket, market-data feeds and ingestion worker), the dashboard frontend, setup / seed / smoke-test scripts, architecture document and UI screenshots |
+
 B.Tech Computer Science and Engineering, Vellore Institute of Technology, Vellore
