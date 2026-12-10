@@ -43,6 +43,13 @@ def build_feed() -> MarketDataFeed:
         log.info("market data: Finnhub (live)")
         return FinnhubFeed(s.finnhub_api_key)
 
+    if want == "auto" and s.serverless:
+        # On a serverless host every price update happens inside a user's
+        # request, so it must be instant: the in-process simulator, not a
+        # network call to a rate-limited quote service.
+        log.info("market data: simulator (serverless default)")
+        return SimulatedFeed()
+
     if want == "auto":
         # A supplied key is an explicit signal that Finnhub is wanted.
         if s.finnhub_api_key:

@@ -59,6 +59,10 @@ async def connect() -> None:
     global _pool, _admin_pool, _loop
     s = get_settings()
     _loop = asyncio.get_running_loop()
+    if s.database_url and s.db_password == "apex_app_pw":
+        raise RuntimeError(
+            "APEX_DB_PASSWORD is not set: add it to the host's environment "
+            "variables (the same value used when the database was set up)")
     # A serverless instance serves one request at a time and may be frozen
     # between requests, so it keeps a tiny pool instead of a warm 2..16.
     pmin, pmax = (0, 3) if s.serverless else (s.db_pool_min, s.db_pool_max)
