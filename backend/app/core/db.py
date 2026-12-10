@@ -55,14 +55,41 @@ async def _init_connection(conn: asyncpg.Connection) -> None:
         "json", encoder=json.dumps, decoder=json.loads, schema="pg_catalog")
 
 
+async def _sync_app_role_password(s) -> None:
+    """
+    Hosted database only: make sure the API's own role can log in.
+
+    The apex_app password lives in two places (the host's environment and
+    whatever was used when the database was set up); if they drift apart
+    every request fails. The owner connection is authoritative, so when
+    apex_app is rejected the password is reset to the host's value. With
+    no APEX_DB_PASSWORD at all, a stable one is derived from the owner URL.
+    """
+    import hashlib
+
+    if s.db_password == "apex_app_pw":
+        s.db_password = "apx_" + hashlib.sha256(s.database_url.encode()).hexdigest()[:32]
+    try:
+        conn = await asyncpg.connect(s.dsn, timeout=15)
+        await conn.close()
+        return
+    except (asyncpg.InvalidPasswordError, asyncpg.InvalidAuthorizationSpecificationError):
+        pass
+    owner = await asyncpg.connect(s.admin_dsn, timeout=15)
+    try:
+        stmt = await owner.fetchval(
+            "SELECT format('ALTER ROLE apex_app PASSWORD %L', $1::text)", s.db_password)
+        await owner.execute(stmt)
+    finally:
+        await owner.close()
+
+
 async def connect() -> None:
     global _pool, _admin_pool, _loop
     s = get_settings()
     _loop = asyncio.get_running_loop()
-    if s.database_url and s.db_password == "apex_app_pw":
-        raise RuntimeError(
-            "APEX_DB_PASSWORD is not set: add it to the host's environment "
-            "variables (the same value used when the database was set up)")
+    if s.database_url and _pool is None:
+        await _sync_app_role_password(s)
     # A serverless instance serves one request at a time and may be frozen
     # between requests, so it keeps a tiny pool instead of a warm 2..16.
     pmin, pmax = (0, 3) if s.serverless else (s.db_pool_min, s.db_pool_max)
