@@ -17,7 +17,7 @@ def _clean_url(url: str, user: str | None = None, password: str | None = None) -
     netloc = parts.netloc
     if user is not None:
         host = netloc.rsplit("@", 1)[-1]
-        netloc = f"{quote(user)}:{quote(password or '')}@{host}"
+        netloc = f"{quote(user, safe='')}:{quote(password or '', safe='')}@{host}"
     scheme = "postgresql" if parts.scheme.startswith("postgres") else parts.scheme
     return urlunsplit((scheme, netloc, parts.path, query, parts.fragment))
 
