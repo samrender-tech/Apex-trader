@@ -75,13 +75,32 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+class AdvanceMarket:
+    """
+    Serverless only: advance prices by one cycle on API GET traffic
+    (throttled inside the worker).
+
+    Written as plain ASGI middleware on purpose. Starlette's
+    BaseHTTPMiddleware (@app.middleware) runs the app in an anyio task
+    group, which raises ExceptionGroup errors on serverless runtimes.
+    A failed price update must never fail the request that triggered it.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if (scope["type"] == "http" and scope.get("method") == "GET"
+                and scope.get("path", "").startswith("/api/")):
+            try:
+                await worker.tick_on_demand()
+            except Exception:
+                log.exception("on-demand market update failed")
+        await self.app(scope, receive, send)
+
+
 if settings.serverless:
-    @app.middleware("http")
-    async def advance_market(request, call_next):
-        """Advance prices by one cycle on API traffic (throttled in the worker)."""
-        if request.url.path.startswith("/api/") and request.method == "GET":
-            await worker.tick_on_demand()
-        return await call_next(request)
+    app.add_middleware(AdvanceMarket)
 
 
 for r in (auth.router, market.router, orders.router, portfolio.router,
