@@ -15,6 +15,31 @@ A rebuild of the original three-table *Apex Trader* design.
 
 ---
 
+## Deploying on Vercel
+
+The app runs on Vercel as a single Python function with a hosted PostgreSQL database
+(Vercel Postgres / Neon). On Vercel it switches to **serverless mode** automatically:
+prices advance on each request instead of in a background loop, and the dashboard
+refreshes every few seconds instead of holding a WebSocket open. Everything else —
+the matching engine, ledger, risk checks and Row Level Security — is unchanged,
+because it all lives in the database.
+
+1. **Import the repo** at vercel.com → *Add New → Project* → `Apex-trader` → *Deploy*.
+2. **Add a database**: project → *Storage* → *Create* → *Neon (Postgres)* → connect it
+   to the project. Copy its **unpooled** connection string (`DATABASE_URL_UNPOOLED`).
+3. **Set environment variables** in the project (*Settings → Environment Variables*):
+   - `APEX_DB_PASSWORD` – any strong password (used by the `apex_app` role)
+   - `APEX_JWT_SECRET` – any long random string
+   - `APEX_FEED_PROVIDER` – `simulator`
+4. **Set up the database once**: in GitHub, add the repository secrets `DATABASE_URL`
+   (the unpooled string) and `APEX_DB_PASSWORD` (same value as above), then run
+   *Actions → Set up cloud database → Run workflow*. It creates the roles, applies
+   all migrations and loads the demo data. (Or run `./scripts/cloud_db_setup.sh`
+   locally with the same two variables.)
+5. **Redeploy** in Vercel. Sign in with any demo account; the password is `Apex@2026`.
+
+---
+
 ## Why this is different from every other trading project
 
 Almost every student trading system — and almost every tutorial — is the same thing:

@@ -1087,7 +1087,25 @@ async function refreshLight() {
 }
 
 /* ---------------------------------------------------------------- websocket */
-function connectWS() {
+async function connectWS() {
+  // Serverless hosts (Vercel) cannot hold a WebSocket open. The server
+  // says so in /api/health, and the dashboard polls the same endpoints
+  // the WebSocket events would have triggered.
+  try {
+    const h = await (await fetch('/api/health')).json();
+    if (h.transport === 'poll') {
+      $('#live').classList.add('on');
+      $('#live-text').textContent = `live · ${h.feed || 'simulator'}`;
+      $('#live').title = 'Hosted on a serverless platform: prices refresh every few seconds.';
+      setInterval(() => {
+        if (document.hidden) return;
+        loadQuote(); loadBook();
+        if (state.tab === 'open' || state.tab === 'fills') loadBlotter();
+      }, 4000);
+      setInterval(() => { if (!document.hidden) loadAlerts(); }, 15000);
+      return;
+    }
+  } catch {}
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const ws = new WebSocket(`${proto}://${location.host}/ws/stream`);
   state.ws = ws;

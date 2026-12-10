@@ -1,0 +1,7 @@
+db/test/
+db/bench/
+db/demo/
+docs/
+scripts/
+.venv/
+**/__pycache__/

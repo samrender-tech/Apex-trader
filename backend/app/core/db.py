@@ -16,6 +16,7 @@ Two deliberate choices here:
 """
 from __future__ import annotations
 
+import asyncio
 import json
 from contextlib import asynccontextmanager
 from decimal import Decimal
@@ -27,6 +28,23 @@ from .config import get_settings
 
 _pool: asyncpg.Pool | None = None
 _admin_pool: asyncpg.Pool | None = None
+_loop: asyncio.AbstractEventLoop | None = None
+
+
+async def _ensure_pools() -> None:
+    """
+    Open the pools on first use, and again if the event loop changed.
+
+    Serverless runtimes may skip the ASGI lifespan and may run a later
+    request on a fresh event loop; an asyncpg pool belongs to the loop
+    that created it, so a pool from a previous loop is discarded.
+    """
+    global _pool, _admin_pool
+    loop = asyncio.get_running_loop()
+    if _loop is not loop:
+        _pool = _admin_pool = None
+    if _pool is None or _admin_pool is None:
+        await connect()
 
 
 async def _init_connection(conn: asyncpg.Connection) -> None:
@@ -38,11 +56,15 @@ async def _init_connection(conn: asyncpg.Connection) -> None:
 
 
 async def connect() -> None:
-    global _pool, _admin_pool
+    global _pool, _admin_pool, _loop
     s = get_settings()
+    _loop = asyncio.get_running_loop()
+    # A serverless instance serves one request at a time and may be frozen
+    # between requests, so it keeps a tiny pool instead of a warm 2..16.
+    pmin, pmax = (0, 3) if s.serverless else (s.db_pool_min, s.db_pool_max)
     if _pool is None:
         _pool = await asyncpg.create_pool(
-            s.dsn, min_size=s.db_pool_min, max_size=s.db_pool_max,
+            s.dsn, min_size=pmin, max_size=pmax,
             init=_init_connection,
             # Clear the tenant GUC when a connection returns to the pool.
             # Without this, request N+1 could inherit request N's identity.
@@ -52,7 +74,8 @@ async def connect() -> None:
         # Owner role: used only by the ingestion worker and batch jobs,
         # which legitimately write across all tenants.
         _admin_pool = await asyncpg.create_pool(
-            s.admin_dsn, min_size=1, max_size=4, init=_init_connection)
+            s.admin_dsn, min_size=0 if s.serverless else 1, max_size=2 if s.serverless else 4,
+            init=_init_connection)
 
 
 async def disconnect() -> None:
@@ -72,7 +95,7 @@ async def acquire(user_id: int | None = None) -> AsyncIterator[asyncpg.Connectio
     GUC empty, which means RLS returns NOTHING -- failing closed is the
     correct default for a missing identity.
     """
-    assert _pool is not None, "db.connect() was not called"
+    await _ensure_pools()
     async with _pool.acquire() as conn:
         try:
             await conn.execute(
@@ -86,7 +109,7 @@ async def acquire(user_id: int | None = None) -> AsyncIterator[asyncpg.Connectio
 @asynccontextmanager
 async def acquire_admin() -> AsyncIterator[asyncpg.Connection]:
     """Owner-role connection. Bypasses RLS: use only for ingestion/batch."""
-    assert _admin_pool is not None, "db.connect() was not called"
+    await _ensure_pools()
     async with _admin_pool.acquire() as conn:
         yield conn
 

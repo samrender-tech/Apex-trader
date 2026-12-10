@@ -68,6 +68,10 @@ class IngestionWorker:
         self.ticks_written = 0
         self.alerts_fired = 0
         self.last_poll: datetime | None = None
+        self._tick_lock: asyncio.Lock | None = None
+        self._tick_loop: asyncio.AbstractEventLoop | None = None
+        self._partitions_checked = False
+        self._ticks_since_roll = 0
 
     async def start(self) -> None:
         self._feed = build_feed()
@@ -323,6 +327,49 @@ class IngestionWorker:
             "provider '%s' returned no usable quotes for %d consecutive polls; "
             "falling back to the simulator. Prices from here are synthetic.",
             failed, self._empty_polls)
+
+    async def tick_on_demand(self) -> None:
+        """
+        Serverless replacement for the background loop.
+
+        A serverless platform freezes the process between requests, so a
+        long-running task cannot keep prices moving. Instead each request
+        advances the market by one ingestion cycle if the last one is older
+        than `serverless_tick_seconds`. A lock keeps concurrent requests in
+        the same instance from running the same cycle twice.
+        """
+        s = get_settings()
+        now = datetime.now(timezone.utc)
+        if self.last_poll and (now - self.last_poll).total_seconds() < s.serverless_tick_seconds:
+            return
+        if self._tick_lock is None or self._tick_loop is not asyncio.get_running_loop():
+            self._tick_lock = asyncio.Lock()
+            self._tick_loop = asyncio.get_running_loop()
+        if self._tick_lock.locked():
+            return
+        async with self._tick_lock:
+            if self._feed is None:
+                self._feed = build_feed()
+            if not self._partitions_checked:
+                # No end-of-day batch runs on a serverless host, so make sure
+                # the next three months of partitions exist on first use.
+                async with db.acquire_admin() as conn:
+                    today = now.date()
+                    for schema, table in (("market", "tick"), ("market", "candle_1m"),
+                                          ("trading", "execution")):
+                        await conn.execute(
+                            "SELECT ops.ensure_time_partitions($1,$2,$3,$4,'1 month')",
+                            schema, table, today, today + timedelta(days=90))
+                self._partitions_checked = True
+            try:
+                await self._poll_once()
+                self._ticks_since_roll += 1
+                if self._ticks_since_roll >= 5:
+                    self._ticks_since_roll = 0
+                    await self._roll_candles()
+            except Exception:
+                log.exception("on-demand ingestion cycle failed")
+            self.last_poll = datetime.now(timezone.utc)
 
     @property
     def status(self) -> dict:

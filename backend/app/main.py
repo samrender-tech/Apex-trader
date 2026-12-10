@@ -36,6 +36,12 @@ log = logging.getLogger("apex")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     s = get_settings()
+    if s.serverless:
+        # No background tasks on a serverless host: pools open on first
+        # use, prices advance per request, and the dashboard polls.
+        log.info("Apex Trader API ready (serverless, feed=%s)", s.feed_provider)
+        yield
+        return
     await db.connect()
     await ws.hub.start()
     await worker.start()
@@ -68,6 +74,15 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+if settings.serverless:
+    @app.middleware("http")
+    async def advance_market(request, call_next):
+        """Advance prices by one cycle on API traffic (throttled in the worker)."""
+        if request.url.path.startswith("/api/") and request.method == "GET":
+            await worker.tick_on_demand()
+        return await call_next(request)
+
 
 for r in (auth.router, market.router, orders.router, portfolio.router,
           social.router, alerts.router, admin.router, ws.router):
@@ -111,6 +126,7 @@ async def health():
         return {"status": "ok", "database": "up", "ledger_balanced": ledger_ok,
                 "api_contract": API_CONTRACT,
                 **worker.status,
+                "transport": "poll" if settings.serverless else "websocket",
                 "websocket_clients": ws.hub.client_count}
     except Exception as exc:
         return JSONResponse(status_code=503, content={
