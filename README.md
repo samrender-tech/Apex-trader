@@ -2,6 +2,8 @@
 
 **An exchange implemented inside PostgreSQL.**
 
+**Live demo:** [apex-trader-three.vercel.app](https://apex-trader-three.vercel.app) — sign in with `samrender@apex.io` / `Apex@2026`
+
 Not a trading app that forwards orders to somebody else's API — the limit order book
 lives in the database and orders are crossed there, in PL/pgSQL, under price-time
 priority, settling into a double-entry ledger that cannot be made to disagree with
